@@ -19,7 +19,8 @@ if (Test-Path $PidFile) {
 }
 
 # Create marker file
-Get-Date -UFormat "%s" | Out-File -FilePath $MarkerFile -NoNewline
+# Use .NET DateTimeOffset for Unix timestamp — PS5.1 does not support Get-Date -UFormat "%s"
+[DateTimeOffset]::UtcNow.ToUnixTimeSeconds().ToString() | Out-File -FilePath $MarkerFile -NoNewline
 
 # Read UI mode
 $uiMode = $env:HUSHFLOW_UI_MODE

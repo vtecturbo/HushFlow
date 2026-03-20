@@ -5,6 +5,24 @@ $MarkerFile = "$env:TEMP\hushflow-working"
 $ConfigDir = "$env:USERPROFILE\.claude\hushflow"
 $ConfigFile = "$ConfigDir\config"
 
+# PS5.1 (Windows 10 built-in) does not support the `e escape literal.
+# Use [char]27 for ESC, and enable VT processing via Win32 API.
+$ESC = [char]27
+
+# Enable ANSI/VT processing on Windows 10 with PowerShell 5.1
+if ($PSVersionTable.PSVersion.Major -lt 6) {
+    $sig = @'
+        [DllImport("kernel32.dll")] public static extern bool GetConsoleMode(IntPtr h, out uint m);
+        [DllImport("kernel32.dll")] public static extern bool SetConsoleMode(IntPtr h, uint m);
+        [DllImport("kernel32.dll")] public static extern IntPtr GetStdHandle(int n);
+'@
+    $k32 = Add-Type -MemberDefinition $sig -Name "K32" -Namespace "HF" -PassThru
+    $handle = $k32::GetStdHandle(-11)  # STD_OUTPUT_HANDLE
+    $mode = 0
+    $k32::GetConsoleMode($handle, [ref]$mode) | Out-Null
+    $k32::SetConsoleMode($handle, $mode -bor 4) | Out-Null  # ENABLE_VIRTUAL_TERMINAL_PROCESSING
+}
+
 # Theme colors (RGB)
 $theme = "teal"
 if (Test-Path $ConfigFile) {
@@ -18,10 +36,10 @@ switch ($theme) {
     default    { $CB = "128;203;196"; $CD = "0;121;107";  $CDim = "120;144;156" }
 }
 
-$ColorIn  = "`e[38;2;${CB}m"
-$ColorOut = "`e[38;2;${CD}m"
-$Dim      = "`e[38;2;${CDim}m"
-$Reset    = "`e[0m"
+$ColorIn  = "$ESC[38;2;${CB}m"
+$ColorOut = "$ESC[38;2;${CD}m"
+$Dim      = "$ESC[38;2;${CDim}m"
+$Reset    = "$ESC[0m"
 
 # Exercises: name, inhale, hold1, exhale, hold2, type
 $Exercises = @(
@@ -59,13 +77,14 @@ $Bar = @("")
 for ($i = 1; $i -le $BarMax; $i++) { $Bar += ($Bar[$i-1] + [char]0x2588) }
 
 function CenterText($row, $text, $rawLen) {
-    if (-not $rawLen) { $rawLen = ($text -replace "`e\[[^m]*m", "").Length }
+    # Strip ANSI escape sequences to measure visible length; use [char]27 for PS5.1 compat
+    if (-not $rawLen) { $rawLen = ($text -replace "$([char]27)\[[^m]*m", "").Length }
     $col = [math]::Max(1, [math]::Floor((36 - $rawLen) / 2) + 1)
-    Write-Host -NoNewline "`e[${row};1H`e[2K`e[${row};${col}H$text"
+    Write-Host -NoNewline "$ESC[${row};1H$ESC[2K$ESC[${row};${col}H$text"
 }
 
 # Hide cursor, clear screen, set title
-Write-Host -NoNewline "`e]0;HushFlow`a`e[?25l`e[2J"
+Write-Host -NoNewline "$ESC]0;HushFlow$([char]7)$ESC[?25l$ESC[2J"
 
 $tick = 0
 
@@ -113,7 +132,7 @@ try {
         $remainS = [math]::Ceiling($remainTicks / $TickRate)
         $spaces = " " * $empty
 
-        Write-Host -NoNewline "`e[H"
+        Write-Host -NoNewline "$ESC[H"
         CenterText 2 "${color}HushFlow${Reset}" 8
         CenterText 4 "${Dim}$($ex.Name)${Reset}" $ex.Name.Length
         CenterText 6 "${color}[$($Bar[$fill])${spaces}]${Reset}" ($BarMax + 2)
@@ -125,5 +144,5 @@ try {
         $tick++
     }
 } finally {
-    Write-Host -NoNewline "`e[?25h`e[0m`e[2J"
+    Write-Host -NoNewline "$ESC[?25h$ESC[0m$ESC[2J"
 }
